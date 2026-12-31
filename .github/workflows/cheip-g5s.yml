@@ -114,7 +114,7 @@ jobs:
           url="https://github.com/cheipstudio-cmyk/cheip-os"
           arch="noarch"
           license="GPL-3.0-or-later"
-          depends="cheip-shell postmarketos-ui-cheip openrc alsa-utils alsa-ucm-conf firmware-qcom-adreno-a530 dtc"
+          depends="cheip-shell postmarketos-ui-cheip openrc alsa-utils alsa-ucm-conf firmware-qcom-adreno-a530 dtc libcamera libcamera-gstreamer libcamera-ipa"
           install="$pkgname.post-install"
           source="shell.env montana-audio.start 10-montana-sd.sh"
           options="!check"
