@@ -1,0 +1,14 @@
+#!/bin/sh
+# Turn on the sound card's profile once per boot: this card's has no
+# Speaker, the earpiece is the output it names. In the
+# background: a missing card must not hold the boot. Not tested yet.
+(
+	i=0
+	while [ $i -lt 15 ] && ! grep -q '^ *0 ' /proc/asound/cards 2>/dev/null; do
+		i=$((i + 1))
+		sleep 2
+	done
+	cat /proc/asound/cards
+	alsaucm -c hw:0 set _verb HiFi set _enadev Earpiece
+) > /var/log/cheip-montana-audio.txt 2>&1 &
+exit 0

@@ -5,6 +5,10 @@ name: Cheip OS G5S
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Tag of a test release to publish (empty: only build)"
+        default: ""
 
 permissions:
   contents: read
@@ -101,112 +105,13 @@ jobs:
           chmod 755 prebuilt/cheip-shell-aarch64
           git add -f prebuilt/cheip-shell-aarch64
           git -c user.name=ci -c user.email=ci@localhost commit -qam "G5S test build $VER"
+      - uses: actions/checkout@v4
+        with:
+          path: port
       - name: Device package for the G5S
         run: |
           D=packaging/cheip-device-motorola-montana
-          mkdir -p "$D"
-          cat > "$D/APKBUILD" <<'EOF'
-          # Maintainer: G5S test build <ci@example.org>
-          pkgname=cheip-device-motorola-montana
-          pkgver=0.2.0
-          pkgrel=0
-          pkgdesc="Cheip OS on the Moto G5S (montana): screen backend, services, audio, GPU firmware"
-          url="https://github.com/cheipstudio-cmyk/cheip-os"
-          arch="noarch"
-          license="GPL-3.0-or-later"
-          depends="cheip-shell postmarketos-ui-cheip openrc alsa-utils alsa-ucm-conf firmware-qcom-adreno-a530 dtc libcamera libcamera-gstreamer libcamera-ipa"
-          install="$pkgname.post-install"
-          source="shell.env montana-audio.start 10-montana-sd.sh"
-          options="!check"
-
-          package() {
-          	install -Dm644 "$srcdir"/shell.env "$pkgdir"/var/lib/cheip/shell.env
-          	install -Dm755 "$srcdir"/montana-audio.start "$pkgdir"/etc/local.d/montana-audio.start
-          	install -Dm755 "$srcdir"/10-montana-sd.sh "$pkgdir"/etc/boot-deploy/hooks/10-montana-sd.sh
-          }
-
-          sha512sums="SKIP"
-          EOF
-          cat > "$D/shell.env" <<'EOF'
-          # Moto G5S: the panel is on the msm DRM driver. Seen on the phone: with
-          # Skia the interface runs but the screen stays black; FemtoVG with these
-          # Freedreno options draws. The CPU after two GPU failures.
-          # "echo skia > /var/lib/cheip/renderer" tries Skia again
-          _n=$(cat "$XDG_RUNTIME_DIR/gpu-ui-fails" 2>/dev/null || echo 0)
-          _r=$(cat /var/lib/cheip/renderer 2>/dev/null)
-          if [ -e /var/lib/cheip/gpu-ui-off ] || [ ! -e /dev/dri/renderD128 ] || [ "$_n" -ge 2 ]; then
-          	SLINT_BACKEND=linuxkms-software
-          elif [ "$_r" = skia ] && [ "$_n" -eq 0 ]; then
-          	SLINT_BACKEND=linuxkms-skia-opengl
-          else
-          	SLINT_BACKEND=linuxkms-femtovg
-          fi
-          unset CHEIP_FORCE_SW _n _r
-          [ "$SLINT_BACKEND" = linuxkms-software ] || export CHEIP_RENDERER=gpu
-          export FD_MESA_DEBUG=noblit,inorder,noubwc
-          # 1080x1920 at 3x: 360 points wide, as designed
-          SLINT_SCALE_FACTOR=3
-          # seen on the phone: the rear camera's picture was upside down
-          CHEIP_CAMERA_TURN=180
-          export SLINT_BACKEND SLINT_SCALE_FACTOR CHEIP_CAMERA_TURN
-          EOF
-          cat > "$D/montana-audio.start" <<'EOF'
-          #!/bin/sh
-          # Turn on the sound card's profile once per boot: this card's has no
-          # Speaker, the earpiece is the output it names. In the
-          # background: a missing card must not hold the boot. Not tested yet.
-          (
-          	i=0
-          	while [ $i -lt 15 ] && ! grep -q '^ *0 ' /proc/asound/cards 2>/dev/null; do
-          		i=$((i + 1))
-          		sleep 2
-          	done
-          	cat /proc/asound/cards
-          	alsaucm -c hw:0 set _verb HiFi set _enadev Earpiece
-          ) > /var/log/cheip-montana-audio.txt 2>&1 &
-          exit 0
-          EOF
-          cat > "$D/10-montana-sd.sh" <<'EOF'
-          #!/bin/sh
-          # The kernel's device tree gives the SD card reader no power supply, so
-          # a system on the card is not found. Same supplies as the Moto E4
-          # (perry): l11 and l12. Run by boot-deploy before it copies the files,
-          # so a kernel update gets it too
-          R=/remoteproc/smd-edge/rpm-requests/regulators-0
-          M=/soc@0/mmc@7864900
-          for f in /boot/dtbs*/qcom/msm8937-motorola-montana.dtb /boot/dtbs*/msm8937-motorola-montana.dtb; do
-          	[ -f "$f" ] || continue
-          	fdtget "$f" $M vmmc-supply >/dev/null 2>&1 && continue
-          	# numbers no other node uses
-          	fdtput -t x "$f" $R/l11 phandle 7f11 &&
-          		fdtput -t x "$f" $R/l12 phandle 7f12 &&
-          		fdtput -t x "$f" $M vmmc-supply 7f11 &&
-          		fdtput -t x "$f" $M vqmmc-supply 7f12 || exit 1
-          done
-          exit 0
-          EOF
-          cat > "$D/cheip-device-motorola-montana.post-install" <<'EOF'
-          #!/bin/sh
-          # While an image is built rc-update may not be there yet: then the
-          # runlevel link is made by hand, or the phone boots with no shell
-          enable() {
-          	if command -v rc-update >/dev/null 2>&1; then
-          		rc-update add "$1" default >/dev/null 2>&1 && return
-          	fi
-          	[ -e "/etc/init.d/$1" ] || return 0
-          	mkdir -p /etc/runlevels/default
-          	ln -sf "/etc/init.d/$1" "/etc/runlevels/default/$1"
-          }
-          for s in cheip-shell networkmanager modemmanager bluetooth bluealsa \
-          	cheip-bootcheck cheip-firmware cheip-usb local; do
-          	enable "$s"
-          done
-          # Cheip OS restarts once to use its own kernel command line, but a phone
-          # started with "fastboot boot" would restart into Android. With this mark
-          # it only writes the new line, used from the next start on
-          touch /var/lib/cheip/bootfix-rebooted
-          exit 0
-          EOF
+          cp -r port/devices/motorola-montana/pkg "$D"
           for f in "$D"/*; do sh -n "$f"; done
       - name: pmbootstrap
         run: |
@@ -297,3 +202,28 @@ jobs:
           path: out/
           compression-level: 0
           retention-days: 30
+
+  release:
+    if: inputs.release != ''
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cheip-os-g5s
+          path: out/
+      - name: Publish as a test version
+        run: |
+          (cd out && sha256sum -c SHA256SUMS.txt)
+          # the notes are this version's part of the changelog
+          awk -v t="## $TAG" '$0 == t {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "no part for $TAG in CHANGELOG.md"; exit 1; }
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Cheip OS $TAG - Moto G5S (montana)" --notes-file notes.md \
+            out/cheip-g5s.img.xz out/lk2nd.img out/SHA256SUMS.txt

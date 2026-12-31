@@ -1,0 +1,20 @@
+# Maintainer: G5S test build <ci@example.org>
+pkgname=cheip-device-motorola-montana
+pkgver=0.2.0
+pkgrel=0
+pkgdesc="Cheip OS on the Moto G5S (montana): screen backend, services, audio, GPU firmware"
+url="https://github.com/cheipstudio-cmyk/cheip-os"
+arch="noarch"
+license="GPL-3.0-or-later"
+depends="cheip-shell postmarketos-ui-cheip openrc alsa-utils alsa-ucm-conf firmware-qcom-adreno-a530 dtc libcamera libcamera-gstreamer libcamera-ipa"
+install="$pkgname.post-install"
+source="shell.env montana-audio.start 10-montana-sd.sh"
+options="!check"
+
+package() {
+	install -Dm644 "$srcdir"/shell.env "$pkgdir"/var/lib/cheip/shell.env
+	install -Dm755 "$srcdir"/montana-audio.start "$pkgdir"/etc/local.d/montana-audio.start
+	install -Dm755 "$srcdir"/10-montana-sd.sh "$pkgdir"/etc/boot-deploy/hooks/10-montana-sd.sh
+}
+
+sha512sums="SKIP"

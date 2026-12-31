@@ -1,0 +1,24 @@
+{
+  "name": "Motorola Moto G5S",
+  "soc": "Snapdragon 430 (MSM8937)",
+  "ram": "2 GB",
+  "codename": "motorola-montana",
+  "arch": "aarch64",
+  "pmos_device": "qcom-msm89x7",
+  "status": "port",
+  "maintainer": "luizclaudio346",
+  "tested": "0.6.48",
+  "works": [
+    "display",
+    "touch",
+    "wifi",
+    "usb",
+    "gpu",
+    "gpu-ui"
+  ],
+  "missing": [
+    "fingerprint"
+  ],
+  "install": "fastboot",
+  "notes": "Unofficial port. Rear camera (S5K3P3SX) opens through libcamera's soft ISP, with low quality and no focus. Audio, Bluetooth, modem, front camera, sensors, vibration, flashlight and suspend are not tested yet."
+}
