@@ -223,7 +223,7 @@ jobs:
           pmbootstrap build --arch aarch64 $PKGS || { sleep 60; pmbootstrap build --arch aarch64 $PKGS; } || { tail -n 120 "$WORK/log.txt"; exit 1; }
       - name: Image
         run: |
-          pmbootstrap -y install --zap --password "$PMOS_PASSWORD" --add cheip-device-motorola-montana || { tail -n 150 "$WORK/log.txt"; exit 1; }
+          pmbootstrap -y install --zap --password "$PMOS_PASSWORD" --add cheip-device-motorola-montana || { grep -nE "ERROR|rror:|overwrite|exited with|No such file|not found" "$WORK/log.txt" | tail -n 60; tail -n 60 "$WORK/log.txt"; exit 1; }
           EXP=$(mktemp -d)
           pmbootstrap export "$EXP"
           ls -lL "$EXP" || true
@@ -231,6 +231,15 @@ jobs:
           xz -T0 -6 -c "$(readlink -f "$EXP/$PMDEV.img")" > out/cheip-g5s.img.xz
           (cd out && sha256sum lk2nd.img cheip-g5s.img.xz > SHA256SUMS.txt)
           ls -l out
+      - name: Keep the full log when something fails
+        if: failure()
+        run: cp "$WORK/log.txt" full-log.txt || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: full-log
+          path: full-log.txt
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: cheip-os-g5s
