@@ -146,7 +146,9 @@ jobs:
           export FD_MESA_DEBUG=noblit,inorder,noubwc
           # 1080x1920 at 3x: 360 points wide, as designed
           SLINT_SCALE_FACTOR=3
-          export SLINT_BACKEND SLINT_SCALE_FACTOR
+          # seen on the phone: the rear camera's picture was upside down
+          CHEIP_CAMERA_TURN=180
+          export SLINT_BACKEND SLINT_SCALE_FACTOR CHEIP_CAMERA_TURN
           EOF
           cat > "$D/montana-audio.start" <<'EOF'
           #!/bin/sh
