@@ -184,6 +184,22 @@ jobs:
           sudo apt-get install -y -qq git openssl python3 kpartx xz-utils
           git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"
           python3 tools/patch_pmbootstrap.py "$HOME/pmbootstrap"
+          # The phone's own system first, Cheip OS after it. All in one go, apk put
+          # the modem services' package in before the service manager was there,
+          # its script failed and the whole image stopped (soc-qcom-modem-openrc)
+          python3 - "$HOME/pmbootstrap/pmb/install/_install.py" <<'EOF'
+          import re, sys
+          f = sys.argv[1]
+          s = open(f).read()
+          old = r"^( *)pmb\.chroot\.apk\.install\(install_packages, chroot\)$"
+          if len(re.findall(old, s, re.M)) != 1:
+              sys.exit("pmbootstrap changed: the install order patch does not fit")
+          s = re.sub(old, lambda m: (
+              m[1] + "base_first = [p for p in install_packages if 'cheip' not in p]\n"
+              + m[1] + "pmb.chroot.apk.install(base_first, chroot)\n"
+              + m[0]), s, flags=re.M)
+          open(f, "w").write(s)
+          EOF
           mkdir -p "$HOME/.local/bin"
           ln -s "$HOME/pmbootstrap/pmbootstrap.py" "$HOME/.local/bin/pmbootstrap"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -223,7 +239,7 @@ jobs:
           pmbootstrap build --arch aarch64 $PKGS || { sleep 60; pmbootstrap build --arch aarch64 $PKGS; } || { tail -n 120 "$WORK/log.txt"; exit 1; }
       - name: Image
         run: |
-          pmbootstrap -y install --zap --password "$PMOS_PASSWORD" --add cheip-device-motorola-montana || { grep -nE "ERROR|rror:|overwrite|exited with|No such file|not found" "$WORK/log.txt" | tail -n 60; tail -n 60 "$WORK/log.txt"; exit 1; }
+          pmbootstrap -y install --zap --password "$PMOS_PASSWORD" --add cheip-device-motorola-montana || { grep -nE -B8 -A2 "exited with|overwrite" "$WORK/log.txt" | tail -n 80; tail -n 60 "$WORK/log.txt"; exit 1; }
           EXP=$(mktemp -d)
           pmbootstrap export "$EXP"
           ls -lL "$EXP" || true
