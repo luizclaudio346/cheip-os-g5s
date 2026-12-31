@@ -108,45 +108,50 @@ jobs:
           cat > "$D/APKBUILD" <<'EOF'
           # Maintainer: G5S test build <ci@example.org>
           pkgname=cheip-device-motorola-montana
-          pkgver=0.1.0
+          pkgver=0.2.0
           pkgrel=0
           pkgdesc="Cheip OS on the Moto G5S (montana): screen backend, services, audio, GPU firmware"
           url="https://github.com/cheipstudio-cmyk/cheip-os"
           arch="noarch"
           license="GPL-3.0-or-later"
-          depends="cheip-shell postmarketos-ui-cheip openrc alsa-utils alsa-ucm-conf firmware-qcom-adreno-a530"
+          depends="cheip-shell postmarketos-ui-cheip openrc alsa-utils alsa-ucm-conf firmware-qcom-adreno-a530 dtc"
           install="$pkgname.post-install"
-          source="shell.env montana-audio.start"
+          source="shell.env montana-audio.start 10-montana-sd.sh"
           options="!check"
 
           package() {
           	install -Dm644 "$srcdir"/shell.env "$pkgdir"/var/lib/cheip/shell.env
           	install -Dm755 "$srcdir"/montana-audio.start "$pkgdir"/etc/local.d/montana-audio.start
+          	install -Dm755 "$srcdir"/10-montana-sd.sh "$pkgdir"/etc/boot-deploy/hooks/10-montana-sd.sh
           }
 
           sha512sums="SKIP"
           EOF
           cat > "$D/shell.env" <<'EOF'
-          # Moto G5S: the panel is on the msm DRM driver. Skia when the shell has
-          # it, FemtoVG after one GPU failure, the CPU after two.
+          # Moto G5S: the panel is on the msm DRM driver. Seen on the phone: with
+          # Skia the interface runs but the screen stays black; FemtoVG with these
+          # Freedreno options draws. The CPU after two GPU failures.
+          # "echo skia > /var/lib/cheip/renderer" tries Skia again
           _n=$(cat "$XDG_RUNTIME_DIR/gpu-ui-fails" 2>/dev/null || echo 0)
           _r=$(cat /var/lib/cheip/renderer 2>/dev/null)
           if [ -e /var/lib/cheip/gpu-ui-off ] || [ ! -e /dev/dri/renderD128 ] || [ "$_n" -ge 2 ]; then
           	SLINT_BACKEND=linuxkms-software
-          elif [ "$_n" -ge 1 ] || [ "$_r" = femtovg ] || ! grep -qa 'Using Skia OpenGL renderer' /usr/bin/cheip-shell 2>/dev/null; then
-          	SLINT_BACKEND=linuxkms-femtovg
-          else
+          elif [ "$_r" = skia ] && [ "$_n" -eq 0 ]; then
           	SLINT_BACKEND=linuxkms-skia-opengl
+          else
+          	SLINT_BACKEND=linuxkms-femtovg
           fi
           unset CHEIP_FORCE_SW _n _r
           [ "$SLINT_BACKEND" = linuxkms-software ] || export CHEIP_RENDERER=gpu
+          export FD_MESA_DEBUG=noblit,inorder,noubwc
           # 1080x1920 at 3x: 360 points wide, as designed
           SLINT_SCALE_FACTOR=3
           export SLINT_BACKEND SLINT_SCALE_FACTOR
           EOF
           cat > "$D/montana-audio.start" <<'EOF'
           #!/bin/sh
-          # Turn on the sound card's speaker profile once per boot. In the
+          # Turn on the sound card's profile once per boot: this card's has no
+          # Speaker, the earpiece is the output it names. In the
           # background: a missing card must not hold the boot. Not tested yet.
           (
           	i=0
@@ -155,8 +160,27 @@ jobs:
           		sleep 2
           	done
           	cat /proc/asound/cards
-          	alsaucm -c hw:0 set _verb HiFi set _enadev Speaker
+          	alsaucm -c hw:0 set _verb HiFi set _enadev Earpiece
           ) > /var/log/cheip-montana-audio.txt 2>&1 &
+          exit 0
+          EOF
+          cat > "$D/10-montana-sd.sh" <<'EOF'
+          #!/bin/sh
+          # The kernel's device tree gives the SD card reader no power supply, so
+          # a system on the card is not found. Same supplies as the Moto E4
+          # (perry): l11 and l12. Run by boot-deploy before it copies the files,
+          # so a kernel update gets it too
+          R=/remoteproc/smd-edge/rpm-requests/regulators-0
+          M=/soc@0/mmc@7864900
+          for f in /boot/dtbs*/qcom/msm8937-motorola-montana.dtb /boot/dtbs*/msm8937-motorola-montana.dtb; do
+          	[ -f "$f" ] || continue
+          	fdtget "$f" $M vmmc-supply >/dev/null 2>&1 && continue
+          	# numbers no other node uses
+          	fdtput -t x "$f" $R/l11 phandle 7f11 &&
+          		fdtput -t x "$f" $R/l12 phandle 7f12 &&
+          		fdtput -t x "$f" $M vmmc-supply 7f11 &&
+          		fdtput -t x "$f" $M vqmmc-supply 7f12 || exit 1
+          done
           exit 0
           EOF
           cat > "$D/cheip-device-motorola-montana.post-install" <<'EOF'
@@ -175,13 +199,17 @@ jobs:
           	cheip-bootcheck cheip-firmware cheip-usb local; do
           	enable "$s"
           done
+          # Cheip OS restarts once to use its own kernel command line, but a phone
+          # started with "fastboot boot" would restart into Android. With this mark
+          # it only writes the new line, used from the next start on
+          touch /var/lib/cheip/bootfix-rebooted
           exit 0
           EOF
           for f in "$D"/*; do sh -n "$f"; done
       - name: pmbootstrap
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq git openssl python3 kpartx xz-utils
+          sudo apt-get install -y -qq git openssl python3 kpartx xz-utils device-tree-compiler
           git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$HOME/pmbootstrap"
           python3 tools/patch_pmbootstrap.py "$HOME/pmbootstrap"
           # The phone's own system first, Cheip OS after it. All in one go, apk put
@@ -243,6 +271,11 @@ jobs:
           EXP=$(mktemp -d)
           pmbootstrap export "$EXP"
           ls -lL "$EXP" || true
+          # the SD card fix must be in the boot files, or the card is not found
+          L=$(sudo losetup -Pf --show "$(readlink -f "$EXP/$PMDEV.img")")
+          mkdir -p /tmp/b && sudo mount -o ro "${L}p1" /tmp/b
+          fdtget /tmp/b/msm8937-motorola-montana.dtb /soc@0/mmc@7864900 vmmc-supply || { sudo umount /tmp/b; sudo losetup -d "$L"; echo "SD card fix missing"; exit 1; }
+          sudo umount /tmp/b && sudo losetup -d "$L"
           # no boot.img here: lk2nd starts the kernel from inside the image
           xz -T0 -6 -c "$(readlink -f "$EXP/$PMDEV.img")" > out/cheip-g5s.img.xz
           (cd out && sha256sum lk2nd.img cheip-g5s.img.xz > SHA256SUMS.txt)
