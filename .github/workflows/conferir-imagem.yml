@@ -1,0 +1,41 @@
+# Opens a finished image, read only, and lists what the G5S needs to start.
+name: Conferir imagem
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "Run id of Cheip OS G5S"
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cheip-os-g5s
+          run-id: ${{ inputs.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Look inside
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          xz -dk cheip-g5s.img.xz
+          L=$(sudo losetup -rPf --show cheip-g5s.img)
+          sudo parted -s "$L" print
+          sudo mkdir -p /mnt/r /mnt/b
+          sudo mount -o ro,noload "${L}p2" /mnt/r
+          sudo mount -o ro "${L}p1" /mnt/b
+          echo "== boot"; sudo find /mnt/b -maxdepth 2 | head -40; sudo cat /mnt/b/extlinux/extlinux.conf
+          echo "== montana"; sudo find /mnt/b /mnt/r/boot -name '*montana*'
+          echo "== services"; ls /mnt/r/etc/runlevels/*
+          echo "== shell"; ls -l /mnt/r/usr/bin/cheip-shell /mnt/r/var/lib/cheip /mnt/r/etc/local.d
+          file /mnt/r/usr/bin/cheip-shell
+          echo "== gpu"; ls /mnt/r/lib/firmware/qcom /mnt/r/usr/lib/firmware/qcom 2>/dev/null | grep a530
+          echo "== wifi"; sudo find /mnt/r/lib/firmware /mnt/r/usr/lib/firmware -iname '*wcnss*' 2>/dev/null | head; ls /mnt/r/etc/init.d | grep -iE "firmware|rmtfs|modem"
+          echo "== links"; for l in /mnt/r/etc/runlevels/*/*; do t=$(readlink "$l"); [ -e "/mnt/r$t" ] || echo "BROKEN $l -> $t"; done
