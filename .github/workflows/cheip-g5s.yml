@@ -48,16 +48,26 @@ jobs:
         with:
           repository: cheipstudio-cmyk/cheip-os
           ref: ${{ env.CHEIP_COMMIT }}
+      # the shell takes long to build: kept between runs of the same version
+      - id: kept
+        uses: actions/cache@v4
+        with:
+          path: cheip-shell-aarch64
+          key: shell-aarch64-${{ env.CHEIP_COMMIT }}
       - name: Version
+        if: steps.kept.outputs.cache-hit != 'true'
         run: |
           VER="$(tr -d ' \n' < RELEASE)"
           sed -i "0,/^version = .*/s//version = \"$VER\"/" shell/Cargo.toml
       - name: Alpine sysroot
+        if: steps.kept.outputs.cache-hit != 'true'
         run: sh scripts/cross-sysroot.sh "$PWD/sysroot"
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.kept.outputs.cache-hit != 'true'
         with:
           targets: aarch64-unknown-linux-musl
       - name: Build the shell
+        if: steps.kept.outputs.cache-hit != 'true'
         run: sh scripts/cross-shell.sh sysroot cheip-shell-aarch64 strip
       - uses: actions/upload-artifact@v4
         with:
@@ -96,7 +106,7 @@ jobs:
           D=packaging/cheip-device-motorola-montana
           mkdir -p "$D"
           cat > "$D/APKBUILD" <<'EOF'
-          # Maintainer: G5S test build <ci@localhost>
+          # Maintainer: G5S test build <ci@example.org>
           pkgname=cheip-device-motorola-montana
           pkgver=0.1.0
           pkgrel=0
